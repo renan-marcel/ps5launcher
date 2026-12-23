@@ -3,7 +3,8 @@
 Payload para PS5 desbloqueado que inicia, encerra e mostra o status de payloads (`.elf`) e de
 títulos instalados (jogos e homebrews), pelo navegador do PC ou do celular.
 
-> **Estado:** testado apenas em um console simulado. Falta validar em um PS5 real (roteiro abaixo).
+> **Estado:** em um PS5 real (firmware 13.60) já funcionam o status, abrir e encerrar títulos e iniciar um
+> payload. Falta validar encerrar payloads, trocar de título e o modo de repouso (roteiro abaixo).
 
 ## Usar
 
