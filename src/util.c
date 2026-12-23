@@ -68,6 +68,17 @@ bool valid_title_id(const char *id)
     return true;
 }
 
+bool find_title_id(const void *data, size_t len, char out[10])
+{
+    for (size_t i = 0; i + 9 <= len; i++) {
+        memcpy(out, (const char *)data + i, 9);
+        out[9] = '\0';
+        if (valid_title_id(out)) return true;
+    }
+    out[0] = '\0';
+    return false;
+}
+
 bool is_x64_elf(const void *data, size_t len)
 {
     const uint8_t *p = data;

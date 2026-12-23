@@ -11,6 +11,7 @@ void sb_free(struct strbuf *sb);
 
 bool valid_payload_name(const char *name);
 bool valid_title_id(const char *id);
+bool find_title_id(const void *data, size_t len, char out[10]);   // primeiro ID válido dentro de data
 bool is_x64_elf(const void *data, size_t len);
 bool url_decode(const char *in, size_t len, char *out, size_t cap);
 bool query_get(const char *query, const char *key, char *out, size_t cap);

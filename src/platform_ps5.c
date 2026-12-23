@@ -20,13 +20,9 @@
 _Static_assert(offsetof(struct kinfo_proc, ki_comm) == 0x1BF, "kinfo_proc mudou");
 _Static_assert(offsetof(struct kinfo_proc, ki_pid) == 72, "kinfo_proc mudou");
 
-struct app_info {            // samples/ps do SDK, com folga no final
-    uint32_t app_id;
-    uint64_t unknown1;
-    uint32_t app_type;
-    char     title_id[10];
-    char     unknown2[0x80];
-};
+// Resposta de sceKernelGetAppInfo. O app_id é o primeiro campo; a posição do ID do título não é
+// tratada como fixa: ele é procurado na resposta, como faz o ps5debug-NG.
+union app_info { uint32_t app_id; uint8_t raw[0x100]; };
 
 // Parâmetros opcionais de sceSystemServiceLaunchApp (0x20 bytes).
 struct launch_ctx {
@@ -38,11 +34,12 @@ _Static_assert(sizeof(struct launch_ctx) == 0x20, "launch_ctx tem 0x20 bytes");
 
 struct notify_request { char unused[45]; char message[3075]; };
 
-int sceKernelGetAppInfo(pid_t pid, struct app_info *info);
+int sceKernelGetAppInfo(pid_t pid, union app_info *info);
 int sceKernelSendNotificationRequest(int, struct notify_request *, size_t, int);
 int sceUserServiceInitialize(void *);
 int sceUserServiceGetForegroundUser(uint32_t *user_id);
 int sceSystemServiceLaunchApp(const char *title_id, char **argv, struct launch_ctx *ctx);
+int sceSystemServiceGetAppIdOfRunningBigApp(void);
 int sceSystemServiceKillApp(int app_id, int how, int reason, int core_dump);
 
 const char *plat_root(void) { return ""; }
@@ -66,20 +63,93 @@ void plat_notify(const char *msg)
     sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
 }
 
-int plat_list_procs(struct proc_info **out, size_t *count)
+static bool is_eboot(const struct kinfo_proc *ki)
+{
+    return strncmp(ki->ki_comm, "eboot.bin", 9) == 0 || strncmp(ki->ki_tdname, "eboot.bin", 9) == 0;
+}
+
+static bool title_from_kernel(pid_t pid, char id[10])
+{
+    uint8_t buf[0x200];
+    intptr_t proc = kernel_get_proc(pid);
+    id[0] = '\0';
+    return proc && kernel_copyout(proc + 0x440, buf, sizeof(buf)) == 0 && find_title_id(buf, sizeof(buf), id);
+}
+
+static void fill_title(const struct kinfo_proc *ki, struct proc_info *o)
+{
+    union app_info ai;
+    char id[10];
+    memset(&ai, 0, sizeof(ai));
+    int rc = sceKernelGetAppInfo(ki->ki_pid, &ai);
+    bool ok = rc == 0 && find_title_id(ai.raw, sizeof(ai.raw), id);
+    if (!ok && is_eboot(ki)) ok = title_from_kernel(ki->ki_pid, id);
+    if (!ok) return;
+    strcpy(o->title_id, id);
+    if (rc == 0) o->app_id = ai.app_id;
+    if (is_eboot(ki)) {
+        strcpy(o->name, "eboot.bin");
+        if (o->app_id == 0) {
+            int app = sceSystemServiceGetAppIdOfRunningBigApp();
+            if (app > 0) o->app_id = (uint32_t)app;
+        }
+    }
+}
+
+static struct kinfo_proc *read_procs(size_t *size);
+
+void plat_diag(struct strbuf *sb)
+{
+    size_t size;
+    char *buf = (char *)read_procs(&size);
+    bool first = true;
+    sb_printf(sb, "{\"bigApp\":%d,\"procs\":[", sceSystemServiceGetAppIdOfRunningBigApp());
+    for (char *p = buf; buf && p + sizeof(struct kinfo_proc) <= buf + size; ) {
+        const struct kinfo_proc *ki = (const struct kinfo_proc *)p;
+        if (ki->ki_structsize <= 0) break;
+        p += ki->ki_structsize;
+        union app_info ai;
+        char id[10], kid[10] = "";
+        memset(&ai, 0, sizeof(ai));
+        int rc = sceKernelGetAppInfo(ki->ki_pid, &ai);
+        bool found = find_title_id(ai.raw, sizeof(ai.raw), id);
+        if (!found && !is_eboot(ki)) continue;
+        if (is_eboot(ki)) title_from_kernel(ki->ki_pid, kid);
+        sb_printf(sb, "%s{\"pid\":%d,\"stat\":%d,\"rc\":%d,\"info\":\"%s\",\"kernel\":\"%s\",\"comm\":",
+                  first ? "" : ",", ki->ki_pid, ki->ki_stat, rc, id, kid);
+        first = false;
+        sb_json(sb, ki->ki_comm);
+        sb_printf(sb, ",\"thread\":");
+        sb_json(sb, ki->ki_tdname);
+        sb_printf(sb, ",\"raw\":\"");
+        for (int i = 0; i < 64; i++) sb_printf(sb, "%02x", ai.raw[i]);
+        sb_printf(sb, "\"}");
+    }
+    sb_printf(sb, "]}");
+    free(buf);
+}
+
+static struct kinfo_proc *read_procs(size_t *out_size)
 {
     int mib[4] = { CTL_KERN, KERN_PROC, KERN_PROC_PROC, 0 };
-    char *buf = NULL;
-    size_t size = 0;
     // A lista pode crescer entre as duas chamadas: pede com folga e repete se faltar espaço.
-    for (int i = 0; ; i++) {
-        if (sysctl(mib, 4, NULL, &size, NULL, 0) != 0) return -1;
+    for (int i = 0; i < 5; i++) {
+        size_t size = 0;
+        if (sysctl(mib, 4, NULL, &size, NULL, 0) != 0) return NULL;
         size += 16 * sizeof(struct kinfo_proc);
-        if (!(buf = malloc(size))) return -1;
-        if (sysctl(mib, 4, buf, &size, NULL, 0) == 0) break;
+        void *buf = malloc(size);
+        if (!buf) return NULL;
+        if (sysctl(mib, 4, buf, &size, NULL, 0) == 0) { *out_size = size; return buf; }
         free(buf);
-        if (i == 4) return -1;
     }
+    return NULL;
+}
+
+int plat_list_procs(struct proc_info **out, size_t *count)
+{
+    size_t size;
+    char *buf = (char *)read_procs(&size);
+    if (!buf) return -1;
     struct proc_info *list = calloc(size / sizeof(struct kinfo_proc) + 1, sizeof(*list));
     size_t n = 0, cap = size / sizeof(struct kinfo_proc) + 1;
     if (!list) { free(buf); return -1; }
@@ -94,17 +164,7 @@ int plat_list_procs(struct proc_info **out, size_t *count)
         o->start_s = ki->ki_start.tv_sec;
         o->start_us = ki->ki_start.tv_usec;
         snprintf(o->name, sizeof(o->name), "%.19s", ki->ki_comm);
-        struct app_info ai;
-        memset(&ai, 0, sizeof(ai));
-        if (sceKernelGetAppInfo(ki->ki_pid, &ai) == 0) {
-            char id[11];
-            memcpy(id, ai.title_id, 10);
-            id[10] = '\0';
-            if (valid_title_id(id)) {
-                strcpy(o->title_id, id);
-                o->app_id = ai.app_id;
-            }
-        }
+        fill_title(ki, o);
     }
     free(buf);
     *out = list;

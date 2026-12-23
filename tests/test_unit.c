@@ -29,6 +29,11 @@ static void names(void)
     CHECK(!valid_title_id("ppsa99028"));
     CHECK(!valid_title_id("PPSA9902"));
     CHECK(!valid_title_id("PPSA990288"));
+
+    char id[10];
+    CHECK(find_title_id("\x19\x20\0\0abcPPSA99034\0x", 18, id) && !strcmp(id, "PPSA99034"));
+    CHECK(!find_title_id("\0\0NPXS40112\0", 12, id) && !id[0]);
+    CHECK(!find_title_id("PPSA9903", 8, id) && !id[0]);
 }
 
 static void queries(void)

@@ -35,6 +35,7 @@ outros assistentes. O `build.ps1` gera o pacote em `dist/`.
 | Endereço | Ação |
 |---|---|
 | `GET /api/status` | Firmware, payloads e títulos, com estado e PID |
+| `GET /api/diag` | Dados brutos dos processos de títulos, para investigar problemas |
 | `POST /api/payloads/upload?name=x.elf` | Envia o arquivo (corpo da requisição, até 64 MB) |
 | `POST /api/payloads/start?name=x.elf` · `stop` | Inicia · encerra |
 | `POST /api/titles/start?id=PPSA99028` · `stop` | Abre · encerra; `&replace=1` fecha antes o título aberto |

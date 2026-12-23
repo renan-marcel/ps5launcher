@@ -2,6 +2,7 @@
 // Console simulado para os testes: os processos são linhas de $PS5L_ROOT/procs
 //   pid ppid inicio_s inicio_us app_id titulo|- nome
 #include "platform.h"
+#include "util.h"
 #include <fcntl.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -71,6 +72,7 @@ static int remove_procs(int pid, uint32_t app)
     return removed ? 0 : -1;
 }
 
+void plat_diag(struct strbuf *sb) { sb_printf(sb, "[]"); }
 int plat_kill_proc(int pid) { return remove_procs(pid, 0); }
 int plat_kill_title(uint32_t app_id) { return remove_procs(0, app_id); }
 

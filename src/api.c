@@ -210,6 +210,13 @@ void api_handle(struct request *rq)
         return;
     }
     if (get && strcmp(rq->path, "/api/status") == 0) { status(rq); return; }
+    if (get && strcmp(rq->path, "/api/diag") == 0) {
+        struct strbuf sb = {0};
+        plat_diag(&sb);
+        if (!sb.failed && sb.data) http_reply(rq, 200, "application/json; charset=utf-8", sb.data, sb.len);
+        sb_free(&sb);
+        return;
+    }
     if (strcmp(rq->method, "POST") == 0) {
         if (check_pin(rq->pin, &r)) action(rq, &r);
     } else {
