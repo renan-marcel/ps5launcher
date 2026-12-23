@@ -1,6 +1,7 @@
 *
 !Makefile
 !src
+!assets
 !tests
 !mcp
 !.cache/sdk.tar

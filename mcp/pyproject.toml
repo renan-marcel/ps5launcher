@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ps5launcher-mcp"
-version = "0.1.0"   # igual a PS5LAUNCHER_VERSION em src/api.h; o GitHub confere
+version = "0.1.1"   # igual a PS5LAUNCHER_VERSION em src/api.h; o GitHub confere
 description = "Servidor MCP do ps5launcher: inicia, encerra e mostra o status de payloads e títulos no PS5"
 readme = "README.md"
 license = "GPL-3.0-only"

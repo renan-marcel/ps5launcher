@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ps5launcher</title>
+<link rel="icon" type="image/png" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
 <style>
 :root { color-scheme: dark; --bg:#101419; --card:#1a2028; --line:#2b3440; --text:#e8edf2; --dim:#9aa7b4; --on:#4cc38a; --act:#3b82f6; --stop:#e5605e; }
 * { box-sizing:border-box; }
@@ -11,7 +13,7 @@ body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 system-
 main { max-width:760px; margin:0 auto; padding:20px 16px 90px; }
 header, .bar, li { display:flex; align-items:center; gap:12px; }
 header, .bar { justify-content:space-between; }
-h1 { font-size:22px; margin:0; } h2 { font-size:17px; margin:28px 0 10px; }
+h1 { font-size:22px; margin:0; display:flex; align-items:center; gap:10px; } h2 { font-size:17px; margin:28px 0 10px; }
 #info, .sub { color:var(--dim); font-size:14px; }
 ul { list-style:none; margin:0; padding:0; background:var(--card); border:1px solid var(--line); border-radius:10px; }
 li { padding:11px 14px; min-height:62px; } li + li { border-top:1px solid var(--line); }
@@ -29,7 +31,7 @@ button:focus-visible, input:focus-visible { outline:2px solid #fff; outline-offs
 </head>
 <body>
 <main>
-  <header><h1>ps5launcher</h1><span id="info">Conectando…</span></header>
+  <header><h1><img src="/icon.png" alt="" width="40" height="40">ps5launcher</h1><span id="info">Conectando…</span></header>
   <div class="bar"><h2>Payloads</h2><button id="send">Enviar .elf</button><input id="file" type="file" accept=".elf" hidden></div>
   <ul id="payloads"></ul>
   <h2>Jogos e homebrews</h2>

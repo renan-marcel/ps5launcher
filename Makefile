@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Uso normal: build.ps1 (roda isto no Docker).  Alvos: ps5, test-unit, test-api, clean
 CORE    := src/util.c src/payloads.c src/titles.c src/http.c src/api.c src/main.c
-HEADERS := $(wildcard src/*.h) src/index.html
+HEADERS := $(wildcard src/*.h) src/index.html assets/icon.png
 WARN    := -std=gnu11 -Wall -Wextra -Werror -O2
 HOSTCC  ?= gcc
 SAN     := -g -fsanitize=address,undefined -fno-omit-frame-pointer

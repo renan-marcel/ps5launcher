@@ -17,9 +17,13 @@
 #define PIN_TRIES   5
 #define PIN_LOCK_MS 30000
 
-extern const char index_html[], index_html_end[];
-__asm__(".section .rodata\n.global index_html\nindex_html:\n.incbin \"src/index.html\"\n"
-        ".global index_html_end\nindex_html_end:\n.byte 0\n.previous\n");
+// Arquivos embutidos no ELF.
+#define EMBED(sym, file) \
+    extern const char sym[], sym##_end[]; \
+    __asm__(".section .rodata\n.global " #sym "\n" #sym ":\n.incbin \"" file "\"\n" \
+            ".global " #sym "_end\n" #sym "_end:\n.byte 0\n.previous\n")
+EMBED(index_html, "src/index.html");
+EMBED(icon_png, "assets/icon.png");
 
 static char g_pin[8];
 static int g_bad_pins;
@@ -207,6 +211,10 @@ void api_handle(struct request *rq)
     bool get = strcmp(rq->method, "GET") == 0;
     if (get && strcmp(rq->path, "/") == 0) {
         http_reply(rq, 200, "text/html; charset=utf-8", index_html, (size_t)(index_html_end - index_html));
+        return;
+    }
+    if (get && strcmp(rq->path, "/icon.png") == 0) {
+        http_reply(rq, 200, "image/png", icon_png, (size_t)(icon_png_end - icon_png));
         return;
     }
     if (get && strcmp(rq->path, "/api/status") == 0) { status(rq); return; }

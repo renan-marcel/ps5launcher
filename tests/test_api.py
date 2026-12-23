@@ -118,6 +118,8 @@ class ApiTest(unittest.TestCase):
         self.assertTrue(page.rstrip().endswith(b"</html>"))
         self.assertEqual([(t["id"], t["name"], t["state"]) for t in self.status()["titles"]],
                          [("CUSA00001", "CUSA00001", "stopped"), ("PPSA99028", "Meu Homebrew", "stopped")])
+        with open("assets/icon.png", "rb") as f:
+            self.assertEqual(self.call("GET", "/icon.png"), (200, f.read()))
         self.assertEqual(self.call("GET", "/etc/passwd")[0], 404)
         self.assertEqual(self.call("DELETE", "/")[0], 405)
 

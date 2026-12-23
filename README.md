@@ -1,3 +1,5 @@
+<img src="assets/icon.png" alt="" width="128">
+
 # ps5launcher
 
 Payload para PS5 desbloqueado que inicia, encerra e mostra o status de payloads (`.elf`) e de
@@ -22,7 +24,7 @@ no commit indicado em `docker/sdk.ref`.
 
 No GitHub, a Action **Build** faz o mesmo a cada push na `main` e em pull requests; o ELF e o pacote MCP ficam nos
 artefatos da execução. Para publicar os dois em uma release, ajuste a versão em `src/api.h` e em
-`mcp/pyproject.toml` e envie a tag igual (`v0.1.0`).
+`mcp/pyproject.toml` e envie a tag igual (`v0.1.1`).
 
 ## Servidor MCP
 

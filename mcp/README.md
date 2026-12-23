@@ -15,7 +15,7 @@ Servidor MCP que permite a um assistente (Claude Code, Claude Desktop etc.) cont
 Baixe o `.whl` da release e instale com [uv](https://docs.astral.sh/uv/) (ou `pipx install`):
 
 ```powershell
-uv tool install .\ps5launcher_mcp-0.1.0-py3-none-any.whl
+uv tool install .\ps5launcher_mcp-0.1.1-py3-none-any.whl
 ```
 
 No Claude Code:

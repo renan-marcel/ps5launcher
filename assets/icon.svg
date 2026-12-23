@@ -1,0 +1,30 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="ps5launcher">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#0b1f4d"/><stop offset="1" stop-color="#2563c9"/></linearGradient>
+    <clipPath id="tile"><rect width="512" height="512" rx="112"/></clipPath>
+    <clipPath id="moon"><circle cx="384" cy="128" r="82"/></clipPath>
+    <clipPath id="hull"><path d="M0-138C44-100 58-48 58 6C58 40 50 70 38 92H-38C-50 70-58 40-58 6C-58-48-44-100 0-138Z"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <rect width="512" height="512" fill="url(#sky)"/>
+    <circle cx="384" cy="128" r="124" fill="#fff" opacity=".08"/>
+    <g clip-path="url(#moon)">
+      <circle cx="384" cy="128" r="82" fill="#dcc482"/>
+      <circle cx="370" cy="114" r="84" fill="#f7e9b8"/>
+      <circle cx="362" cy="100" r="17" fill="#dcc681"/><circle cx="412" cy="126" r="12" fill="#cdb56c"/><circle cx="380" cy="160" r="10" fill="#dcc681"/>
+    </g>
+    <g fill="#fff"><circle cx="96" cy="112" r="8"/><circle cx="204" cy="66" r="6"/><circle cx="58" cy="236" r="5"/><circle cx="440" cy="296" r="8"/><circle cx="392" cy="424" r="6"/></g>
+    <g transform="translate(222 290) rotate(45)">
+      <path d="M-34 96C-46 142-24 168 0 214C24 168 46 142 34 96Z" fill="#ff8a1f"/>
+      <path d="M-18 96C-24 126-12 142 0 168C12 142 24 126 18 96Z" fill="#ffdc5c"/>
+      <path d="M-52 12C-88 34-102 68-98 116L-40 86Z" fill="#e5484d"/><path d="M52 12C88 34 102 68 98 116L40 86Z" fill="#b8323c"/>
+      <g clip-path="url(#hull)">
+        <rect x="-60" y="-140" width="120" height="234" fill="#f8fafc"/>
+        <rect x="16" y="-140" width="46" height="234" fill="#cdd8e6"/>
+        <rect x="-60" y="-140" width="120" height="66" fill="#e5484d"/><rect x="16" y="-140" width="46" height="66" fill="#b8323c"/>
+      </g>
+      <rect x="-32" y="88" width="64" height="16" rx="5" fill="#44546a"/>
+      <circle cy="-18" r="29" fill="#44546a"/><circle cy="-18" r="20" fill="#5cc8f5"/><path d="M-13-22A14 14 0 0 1 0-32" fill="none" stroke="#fff" stroke-width="5" stroke-linecap="round"/>
+    </g>
+  </g>
+</svg>

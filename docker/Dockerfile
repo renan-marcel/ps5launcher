@@ -13,17 +13,20 @@ ENV PS5_PAYLOAD_SDK=/opt/ps5-payload-sdk
 FROM sdk AS ps5
 COPY Makefile ./
 COPY src ./src
+COPY assets ./assets
 RUN make ps5
 
 FROM tools AS unit
 COPY Makefile ./
 COPY src ./src
+COPY assets ./assets
 COPY tests ./tests
 RUN make test-unit && touch /unit.ok
 
 FROM tools AS api
 COPY Makefile ./
 COPY src ./src
+COPY assets ./assets
 COPY tests ./tests
 RUN make test-api && touch /api.ok
 
@@ -33,6 +36,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends python3-venv &&
 RUN python3 -m venv /venv && /venv/bin/pip install -q --no-cache-dir "mcp>=2.4,<3" "build>=1.2" "setuptools>=77"
 COPY Makefile ./
 COPY src ./src
+COPY assets ./assets
 RUN make build/host
 COPY mcp ./mcp
 RUN /venv/bin/python -m build --wheel --no-isolation --outdir /dist mcp \
