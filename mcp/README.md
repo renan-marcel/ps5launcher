@@ -1,41 +1,17 @@
 # ps5launcher-mcp
 
-Servidor MCP que permite a um assistente (Claude Code, Claude Desktop etc.) controlar o
-[ps5launcher](https://github.com/renan-marcel/ps5launcher). Precisa do ps5launcher aberto no PS5 e de Python 3.11+.
+Servidor MCP que permite a um assistente de IA controlar o [ps5launcher](https://github.com/renan-marcel/ps5launcher):
+iniciar, encerrar e ver o status de payloads, jogos e homebrews em um PS5 desbloqueado.
 
-| Ferramenta | O que faz |
+Precisa do ps5launcher aberto no PS5 e de Python 3.11+. Instale o `.whl` da release com `uv tool install` ou `pipx install`.
+
+| Campo | Valor |
 |---|---|
-| `ps5_status` | Firmware, payloads e títulos, com estado e PID |
-| `ps5_upload_payload` | Envia um `.elf` do computador |
-| `ps5_start_payload` · `ps5_stop_payload` | Inicia · encerra um payload |
-| `ps5_start_title` · `ps5_stop_title` | Abre · encerra um título; só fecha outro com `close_running` |
+| Comando | `ps5launcher-mcp`, sem argumentos (stdio) |
+| `PS5_HOST` | IP do PS5 |
+| `PS5LAUNCHER_PIN` | PIN mostrado na notificação do PS5 |
+| `PS5LAUNCHER_PORT` | Opcional; padrão 8744 |
 
-## Instalar
-
-Baixe o `.whl` da release e instale com [uv](https://docs.astral.sh/uv/) (ou `pipx install`):
-
-```powershell
-uv tool install .\ps5launcher_mcp-0.1.1-py3-none-any.whl
-```
-
-No Claude Code:
-
-```powershell
-claude mcp add ps5launcher -e PS5_HOST=<ip-do-ps5> -e PS5LAUNCHER_PIN=<pin> -- ps5launcher-mcp
-```
-
-Em outros clientes:
-
-```json
-{
-  "mcpServers": {
-    "ps5launcher": {
-      "command": "ps5launcher-mcp",
-      "env": { "PS5_HOST": "<ip-do-ps5>", "PS5LAUNCHER_PIN": "<pin>" }
-    }
-  }
-}
-```
-
-`PS5LAUNCHER_PORT` é opcional (padrão: 8744). O PIN aparece na notificação do PS5; não o coloque em um
-arquivo que vá para o Git.
+O passo a passo para Claude, ChatGPT e Codex, Antigravity, Gemini CLI, GitHub Copilot, VS Code, Cursor e Devin, a lista
+de ferramentas e a solução de problemas estão no
+[README principal](https://github.com/renan-marcel/ps5launcher#usar-com-assistentes-de-ia).

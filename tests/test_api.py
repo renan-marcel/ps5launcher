@@ -249,6 +249,57 @@ class ApiTest(unittest.TestCase):
         self.assertEqual(code, 500)
         self.assertIn("0x80940008", r["message"])
 
+    def events(self, after=0):
+        return [(e["level"], e["message"]) for e in self.call("GET", f"/api/events?after={after}")[1]["events"]]
+
+    def wait_event(self, text):
+        for _ in range(40):
+            for e in self.events():
+                if text in e[1]:
+                    return e
+            time.sleep(0.2)
+        self.fail(f"sem evento '{text}': {self.events()}")
+
+    def test_processes(self):
+        self.procs(BASE + "40 1 5 0 7 PPSA99028 eboot.bin\n30 1 5 0 0 - ftpsrv.elf\n")
+        code, r = self.call("GET", "/api/processes")
+        self.assertEqual(code, 200)
+        self.assertEqual([(p["pid"], p["name"], p["kind"], p["titleId"]) for p in r["processes"]],
+                         [(10, "SceShellCore", "system", ""), (20, "elfldr.elf", "payload", ""),
+                          (30, "ftpsrv.elf", "payload", ""), (40, "eboot.bin", "title", "PPSA99028")])
+        self.assertEqual(r["processes"][3]["ppid"], 1)
+
+    def test_events_of_actions(self):
+        self.call("POST", "/api/titles/start?id=PPSA99028")
+        self.call("POST", "/api/titles/start?id=CUSA00001&replace=1")
+        code, r = self.call("POST", "/api/titles/stop?id=PPSA99028")
+        self.assertEqual((code, r["level"]), (409, "warning"))
+        self.call("POST", "/api/titles/stop?id=CUSA00001")
+        expected = [
+            ("info", "Pedido: abrir PPSA99028."), ("info", "Meu Homebrew (PPSA99028) aberto (PID 900)."),
+            ("info", "Pedido: abrir CUSA00001."),
+            ("warning", "Encerrando Meu Homebrew (PPSA99028) para abrir CUSA00001."),
+            ("info", "CUSA00001 aberto (PID 900)."),
+            ("info", "Pedido: encerrar PPSA99028."), ("warning", "Meu Homebrew (PPSA99028) não está rodando."),
+            ("info", "Pedido: encerrar CUSA00001."), ("info", "CUSA00001 encerrado.")]
+        self.assertEqual(self.events()[1:], expected)
+        time.sleep(2.5)                                 # o monitor não repete o que foi pedido
+        self.assertEqual(self.events()[1:], expected)
+        self.assertEqual(self.events(9), expected[-1:])
+        self.assertEqual(len(self.events(9999)), 10)    # contagem de uma instância anterior
+
+    def test_events_outside_actions(self):
+        time.sleep(0.5)                                 # primeira leitura do monitor
+        self.procs(BASE + "50 1 3 0 0 - klogsrv.elf\n")
+        self.assertEqual(self.wait_event("klogsrv.elf foi aberto por fora")[0], "info")
+        self.procs(BASE)
+        self.assertEqual(self.wait_event("klogsrv.elf foi encerrado por fora")[0], "info")
+        self.call("POST", "/api/titles/start?id=PPSA99028")
+        time.sleep(2.5)
+        self.procs(BASE)
+        self.assertEqual(self.wait_event("parou sem que o ps5launcher pedisse"),
+                         ("warning", "Meu Homebrew (PPSA99028) parou sem que o ps5launcher pedisse (PID 900)."))
+
     def test_garbage_does_not_crash(self):
         for raw in (b"\r\n\r\n", b"GET\r\n\r\n", b"A" * 9000, b"GET / HTTP/1.1\r\nContent-Length: -1\r\n\r\n",
                     b"GET /" + b"a" * 600 + b" HTTP/1.1\r\n\r\n", b"POST /api/ HTTP/1.1\r\n\r\n"):

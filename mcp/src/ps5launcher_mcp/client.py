@@ -60,15 +60,27 @@ def status() -> dict:
     return _request("GET", "status")
 
 
+def processes() -> list[dict]:
+    return _request("GET", "processes")["processes"]
+
+
+def events() -> list[dict]:
+    return _request("GET", "events")["events"]
+
+
+def _message(reply: dict) -> str:
+    return ("Aviso: " if reply.get("level") == "warning" else "") + reply["message"]
+
+
 def payload_action(verb: str, name: str) -> str:
-    return _request("POST", f"payloads/{verb}", {"name": name})["message"]
+    return _message(_request("POST", f"payloads/{verb}", {"name": name}))
 
 
 def title_action(verb: str, title_id: str, replace: bool = False) -> str:
     query = {"id": title_id}
     if replace:
         query["replace"] = "1"
-    return _request("POST", f"titles/{verb}", query)["message"]
+    return _message(_request("POST", f"titles/{verb}", query))
 
 
 def upload(path: str) -> str:

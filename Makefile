@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-only
 # Uso normal: build.ps1 (roda isto no Docker).  Alvos: ps5, test-unit, test-api, clean
-CORE    := src/util.c src/payloads.c src/titles.c src/http.c src/api.c src/main.c
+CORE    := src/util.c src/payloads.c src/titles.c src/http.c src/api.c src/events.c src/monitor.c src/main.c
 HEADERS := $(wildcard src/*.h) src/index.html assets/icon.png
 WARN    := -std=gnu11 -Wall -Wextra -Werror -O2
 HOSTCC  ?= gcc
@@ -15,9 +15,10 @@ build/host: $(CORE) src/platform_host.c $(HEADERS)
 	@mkdir -p build
 	$(HOSTCC) $(WARN) $(SAN) -o $@ $(CORE) src/platform_host.c -lpthread
 
-build/unit: tests/test_unit.c src/util.c src/payloads.c src/platform_host.c $(HEADERS)
+UNIT := tests/test_unit.c src/util.c src/payloads.c src/titles.c src/events.c src/monitor.c src/platform_host.c
+build/unit: $(UNIT) $(HEADERS)
 	@mkdir -p build
-	$(HOSTCC) $(WARN) $(SAN) -Isrc -o $@ tests/test_unit.c src/util.c src/payloads.c src/platform_host.c -lpthread
+	$(HOSTCC) $(WARN) $(SAN) -Isrc -o $@ $(UNIT) -lpthread
 
 test-unit: build/unit
 	./build/unit

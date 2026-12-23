@@ -1,11 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Servidor MCP (stdio) do ps5launcher."""
 from importlib.metadata import version
-from typing import Any
+from typing import Annotated, Any, Literal
 
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
+from pydantic import Field
 
 from . import client
 
@@ -39,6 +40,23 @@ def ps5_status() -> dict[str, Any]:
     Estados: running (rodando), stopped (parado), external (aberto por fora; não pode ser encerrado aqui).
     """
     return _run(client.status)
+
+
+@server.tool(annotations=READ)
+def ps5_list_processes(search: str = "", kind: Literal["", "system", "payload", "title"] = "") -> list[dict[str, Any]]:
+    """Lista todos os processos do PS5: PID, PID pai, nome, tipo, ID do título e início (Unix).
+
+    search filtra por nome, PID ou ID do título; kind filtra por tipo. Sem filtros, traz tudo (cerca de 90).
+    """
+    text = search.strip().lower()
+    return [p for p in _run(client.processes)
+            if (not kind or p["kind"] == kind) and text in f"{p['pid']} {p['name']} {p['titleId']}".lower()]
+
+
+@server.tool(annotations=READ)
+def ps5_recent_events(limit: Annotated[int, Field(ge=1, le=200)] = 30) -> list[dict[str, Any]]:
+    """Mostra a atividade recente, do mais antigo ao mais novo: ações, avisos, erros e processos que pararam sozinhos."""
+    return _run(client.events)[-limit:]
 
 
 @server.tool(annotations=DESTRUCTIVE)

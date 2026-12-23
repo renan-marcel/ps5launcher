@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "titles.h"
+#include "monitor.h"
 #include <dirent.h>
 #include <pthread.h>
 #include <stdlib.h>
@@ -8,7 +9,7 @@
 #define MAX_TITLES 512
 #define RESCAN_MS  10000
 #define POLL_MS    250
-#define STOP_TRIES 40      // 10 s
+#define WAIT_TRIES 40      // 10 s
 
 struct title { char id[16]; char name[128]; };
 
@@ -113,78 +114,114 @@ void titles_json(struct strbuf *sb, const struct proc_info *procs, size_t n)
     pthread_mutex_unlock(&g_lock);
 }
 
+bool title_is_proc(const struct proc_info *p)
+{
+    return running_title(p, 1, NULL) != NULL;
+}
+
+void title_label(const char *id, char *out, size_t cap)
+{
+    pthread_mutex_lock(&g_lock);
+    rescan(false);
+    const struct title *t = find_title(id);
+    if (t && strcmp(t->name, id) != 0) snprintf(out, cap, "%s (%s)", t->name, id);
+    else snprintf(out, cap, "%s", id);
+    pthread_mutex_unlock(&g_lock);
+}
+
 // Encerra o título e espera o processo sair. Preenche r apenas em caso de falha.
 static bool stop_and_wait(const char *id, struct result *r)
 {
-    struct proc_info *procs;
+    struct proc_info *procs, target = {0};
+    char label[160];
     size_t n;
+    title_label(id, label, sizeof(label));
     if (plat_list_procs(&procs, &n) != 0) {
         set_result(r, 500, "Não foi possível listar os processos.");
         return false;
     }
     const struct proc_info *p = running_title(procs, n, id);
-    uint32_t app_id = p ? p->app_id : 0;
+    if (p) target = *p;
     free(procs);
-    if (!p) return true;
-    if (app_id == 0) {
-        set_result(r, 500, "O sistema não informou o identificador de %s.", id);
+    if (!target.pid) return true;
+    if (target.app_id == 0) {
+        set_result(r, 500, "O sistema não informou o identificador de %s.", label);
         return false;
     }
-    int rc = plat_kill_title(app_id);
+    int rc = plat_kill_title(target.app_id);
     if (rc != 0) {
-        set_result(r, 500, "O sistema recusou encerrar %s (0x%08x).", id, (unsigned)rc);
+        set_result(r, 500, "O sistema recusou encerrar %s (0x%08x).", label, (unsigned)rc);
         return false;
     }
-    for (int i = 0; i < STOP_TRIES; i++) {
+    monitor_expect(&target);
+    for (int i = 0; i < WAIT_TRIES; i++) {
         sleep_ms(POLL_MS);
         if (plat_list_procs(&procs, &n) != 0) continue;
         bool alive = running_title(procs, n, id) != NULL;
         free(procs);
         if (!alive) return true;
     }
-    set_result(r, 500, "%s não encerrou em 10 segundos.", id);
+    set_result(r, 500, "%s não encerrou em 10 segundos.", label);
     return false;
 }
 
 void title_start(const char *id, bool replace, struct result *r)
 {
     struct proc_info *procs;
+    char label[160], other_label[160] = "", other[16] = "";
     size_t n;
     if (!installed(id)) { set_result(r, 404, "%s não está instalado.", id); return; }
+    title_label(id, label, sizeof(label));
     if (plat_list_procs(&procs, &n) != 0) {
         set_result(r, 500, "Não foi possível listar os processos.");
         return;
     }
     const struct proc_info *any = running_title(procs, n, NULL);
     bool same = running_title(procs, n, id) != NULL;
-    char other[16] = "";
     if (any) snprintf(other, sizeof(other), "%s", any->title_id);
     free(procs);
 
-    if (same) { set_result(r, 409, "%s já está rodando.", id); return; }
+    if (same) { set_result(r, 409, "%s já está rodando.", label); return; }
+    if (other[0]) title_label(other, other_label, sizeof(other_label));
     if (other[0] && !replace) {
-        set_result(r, 409, "%s está aberto. É preciso encerrá-lo antes.", other);
+        set_result(r, 409, "%s está aberto. É preciso encerrá-lo antes.", other_label);
         snprintf(r->running, sizeof(r->running), "%s", other);
         return;
     }
-    if (other[0] && !stop_and_wait(other, r)) return;
+    if (other[0]) {
+        event_add(LEVEL_WARNING, false, "Encerrando %s para abrir %s.", other_label, label);
+        if (!stop_and_wait(other, r)) return;
+    }
 
     int rc = plat_launch_title(id);
-    if (rc < 0) set_result(r, 500, "O sistema recusou abrir %s (0x%08x).", id, (unsigned)rc);
-    else        set_result(r, 200, "Abrindo %s.", id);
+    if (rc < 0) { set_result(r, 500, "O sistema recusou abrir %s (0x%08x).", label, (unsigned)rc); return; }
+    for (int i = 0; i < WAIT_TRIES; i++) {
+        if (plat_list_procs(&procs, &n) == 0) {
+            const struct proc_info *p = running_title(procs, n, id);
+            int pid = p ? p->pid : 0;
+            if (p) monitor_expect(p);
+            free(procs);
+            if (pid) { set_result(r, 200, "%s aberto (PID %d).", label, pid); return; }
+        }
+        sleep_ms(POLL_MS);
+    }
+    set_result(r, 200, "O sistema aceitou abrir %s, mas ele não apareceu em 10 segundos.", label);
+    r->level = LEVEL_WARNING;
 }
 
 void title_stop(const char *id, struct result *r)
 {
     struct proc_info *procs;
+    char label[160];
     size_t n;
     if (!installed(id)) { set_result(r, 404, "%s não está instalado.", id); return; }
+    title_label(id, label, sizeof(label));
     if (plat_list_procs(&procs, &n) != 0) {
         set_result(r, 500, "Não foi possível listar os processos.");
         return;
     }
     bool running = running_title(procs, n, id) != NULL;
     free(procs);
-    if (!running) { set_result(r, 409, "%s não está rodando.", id); return; }
-    if (stop_and_wait(id, r)) set_result(r, 200, "%s encerrado.", id);
+    if (!running) { set_result(r, 409, "%s não está rodando.", label); return; }
+    if (stop_and_wait(id, r)) set_result(r, 200, "%s encerrado.", label);
 }

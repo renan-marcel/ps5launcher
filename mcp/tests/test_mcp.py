@@ -45,7 +45,11 @@ class McpTest(unittest.IsolatedAsyncioTestCase):
     async def ok(self, c, tool, **args):
         r = await c.call_tool(tool, args)
         self.assertFalse(r.is_error, r.content)
-        return r.structured_content if tool == "ps5_status" else r.content[0].text
+        if tool == "ps5_status":
+            return r.structured_content
+        if tool in ("ps5_list_processes", "ps5_recent_events"):
+            return r.structured_content["result"]
+        return r.content[0].text
 
     async def fails(self, c, tool, **args):
         r = await c.call_tool(tool, args)
@@ -55,20 +59,31 @@ class McpTest(unittest.IsolatedAsyncioTestCase):
     async def test_tools_and_hints(self):
         async with self.connect() as c:
             tools = {t.name: t.annotations for t in (await c.list_tools()).tools}
-        self.assertEqual(sorted(tools), ["ps5_start_payload", "ps5_start_title", "ps5_status", "ps5_stop_payload",
+        self.assertEqual(sorted(tools), ["ps5_list_processes", "ps5_recent_events", "ps5_start_payload", "ps5_start_title", "ps5_status", "ps5_stop_payload",
                                          "ps5_stop_title", "ps5_upload_payload"])
-        self.assertEqual([n for n, a in tools.items() if a.read_only_hint], ["ps5_status"])
+        self.assertEqual(sorted(n for n, a in tools.items() if a.read_only_hint),
+                         ["ps5_list_processes", "ps5_recent_events", "ps5_status"])
         self.assertTrue(tools["ps5_stop_title"].destructive_hint)
 
     async def test_titles(self):
         async with self.connect() as c:
-            self.assertIn("Abrindo", await self.ok(c, "ps5_start_title", title_id="PPSA99028"))
+            self.assertIn("aberto (PID 900)", await self.ok(c, "ps5_start_title", title_id="PPSA99028"))
             self.assertIn("PPSA99028", await self.fails(c, "ps5_start_title", title_id="CUSA00001"))
             await self.ok(c, "ps5_start_title", title_id="CUSA00001", close_running=True)
             running = [t["id"] for t in (await self.ok(c, "ps5_status"))["titles"] if t["state"] == "running"]
             self.assertEqual(running, ["CUSA00001"])
             await self.ok(c, "ps5_stop_title", title_id="CUSA00001")
             self.assertIn("inválido", await self.fails(c, "ps5_stop_title", title_id="x&replace=1"))
+
+    async def test_processes_and_events(self):
+        async with self.connect() as c:
+            self.assertEqual([(p["pid"], p["name"], p["kind"]) for p in await self.ok(c, "ps5_list_processes")],
+                             [(10, "SceShellCore", "system")])
+            await self.ok(c, "ps5_start_title", title_id="PPSA99028")
+            self.assertEqual([p["titleId"] for p in await self.ok(c, "ps5_list_processes", kind="title")], ["PPSA99028"])
+            self.assertEqual(len(await self.ok(c, "ps5_list_processes", search="shell")), 1)
+            last = (await self.ok(c, "ps5_recent_events", limit=1))[0]
+            self.assertEqual((last["level"], last["message"]), ("info", "PPSA99028 aberto (PID 900)."))
 
     async def test_payloads(self):
         good, fake, text = self.root / "meu app.elf", self.root / "falso.elf", self.root / "segredo.txt"

@@ -21,7 +21,8 @@ int         plat_init(void);                 // nome do processo, instância ant
 const char *plat_root(void);                 // prefixo dos caminhos ("" no console)
 int         plat_port(enum plat_port which);
 void        plat_firmware(char *out, size_t cap);
-void        plat_notify(const char *msg);
+void        plat_notify(const char *msg);    // na tela do PS5
+void        plat_log(const char *msg);       // no log do kernel (klog)
 int         plat_list_procs(struct proc_info **out, size_t *count);  // liberar com free()
 void        plat_diag(struct strbuf *sb);    // dados brutos dos processos de títulos (JSON)
 int         plat_kill_proc(int pid);

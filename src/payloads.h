@@ -10,6 +10,10 @@ void payloads_init(void);   // cria as pastas e recupera o estado salvo
 void payloads_dir(char *out, size_t cap);
 void payloads_json(struct strbuf *sb, const struct proc_info *procs, size_t n);
 
+bool payload_is_proc(const struct proc_info *p);   // .elf que não é do firmware nem de um título
+// Nome para mostrar; false se o processo não é um payload. ours = iniciado pelo ps5launcher.
+bool payload_label(const struct proc_info *p, char *out, size_t cap, bool *ours);
+
 // As ações não são reentrantes: a API as executa uma por vez.
 void payload_start(const char *name, struct result *r);
 void payload_stop(const char *name, struct result *r);

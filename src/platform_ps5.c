@@ -13,6 +13,8 @@
 #include <sys/user.h>
 #include <unistd.h>
 #include <ps5/kernel.h>
+#include <ps5/klog.h>
+#include <pthread.h>
 
 #define SELF_NAME "ps5launcher.elf"
 
@@ -57,11 +59,16 @@ void plat_firmware(char *out, size_t cap)
 
 void plat_notify(const char *msg)
 {
+    static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
     static struct notify_request req;
+    pthread_mutex_lock(&lock);
     memset(&req, 0, sizeof(req));
     snprintf(req.message, sizeof(req.message), "%s", msg);
     sceKernelSendNotificationRequest(0, &req, sizeof(req), 0);
+    pthread_mutex_unlock(&lock);
 }
+
+void plat_log(const char *msg) { klog_printf("%s\n", msg); }
 
 static bool is_eboot(const struct kinfo_proc *ki)
 {

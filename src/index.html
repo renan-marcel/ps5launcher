@@ -7,7 +7,7 @@
 <link rel="icon" type="image/png" href="/icon.png">
 <link rel="apple-touch-icon" href="/icon.png">
 <style>
-:root { color-scheme: dark; --bg:#101419; --card:#1a2028; --line:#2b3440; --text:#e8edf2; --dim:#9aa7b4; --on:#4cc38a; --act:#3b82f6; --stop:#e5605e; }
+:root { color-scheme: dark; --bg:#101419; --card:#1a2028; --line:#2b3440; --text:#e8edf2; --dim:#9aa7b4; --on:#4cc38a; --act:#3b82f6; --stop:#e5605e; --warn:#e9b949; }
 * { box-sizing:border-box; }
 body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 system-ui, sans-serif; }
 main { max-width:760px; margin:0 auto; padding:20px 16px 90px; }
@@ -24,9 +24,16 @@ button { font:inherit; min-height:40px; padding:6px 14px; border-radius:8px; bor
 button.start { background:var(--act); border-color:var(--act); color:#fff; } button.stop { border-color:var(--stop); color:var(--stop); }
 button:disabled { opacity:.5; cursor:default; }
 button:focus-visible, input:focus-visible { outline:2px solid #fff; outline-offset:2px; }
-#filter { width:100%; font:inherit; padding:9px 12px; margin-bottom:10px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); }
+.search { width:100%; font:inherit; padding:9px 12px; margin-bottom:10px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); }
 #msg { position:fixed; left:16px; right:16px; bottom:16px; max-width:728px; margin:0 auto; padding:12px 16px; border-radius:10px; background:#2a333f; border-left:4px solid var(--on); }
-#msg.bad { border-color:var(--stop); } #msg[hidden] { display:none; }
+#msg.warning { border-color:var(--warn); } #msg.error { border-color:var(--stop); } #msg[hidden] { display:none; }
+.log { max-height:320px; overflow-y:auto; } .log li { min-height:0; padding:8px 14px; font-size:14px; align-items:baseline; }
+.log time { flex:none; color:var(--dim); font-variant-numeric:tabular-nums; }
+.tag { flex:none; min-width:52px; font-size:12px; font-weight:600; color:var(--dim); } .tag.warning { color:var(--warn); } .tag.error { color:var(--stop); }
+summary { font-size:17px; font-weight:700; margin:28px 0 10px; cursor:pointer; }
+.scroll { max-height:480px; overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:10px; }
+table { width:100%; border-collapse:collapse; font-size:14px; } th, td { text-align:left; padding:8px 12px; border-top:1px solid var(--line); }
+th { position:sticky; top:0; background:var(--card); border-top:0; color:var(--dim); } td.num { font-variant-numeric:tabular-nums; }
 </style>
 </head>
 <body>
@@ -35,16 +42,23 @@ button:focus-visible, input:focus-visible { outline:2px solid #fff; outline-offs
   <div class="bar"><h2>Payloads</h2><button id="send">Enviar .elf</button><input id="file" type="file" accept=".elf" hidden></div>
   <ul id="payloads"></ul>
   <h2>Jogos e homebrews</h2>
-  <input id="filter" type="search" placeholder="Buscar por nome ou ID" aria-label="Buscar jogos e homebrews">
+  <input id="filter" class="search" type="search" placeholder="Buscar por nome ou ID" aria-label="Buscar jogos e homebrews">
   <ul id="titles"></ul>
+  <h2>Atividade</h2>
+  <ul id="events" class="log"><li class="sub">Nada aconteceu ainda.</li></ul>
+  <details id="procs">
+    <summary>Todos os processos</summary>
+    <input id="procfilter" class="search" type="search" placeholder="Buscar por nome, PID ou ID" aria-label="Buscar processos">
+    <div class="scroll"><table><thead><tr><th>PID</th><th>Nome</th><th>Tipo</th><th>PID pai</th></tr></thead><tbody id="proclist"></tbody></table></div>
+  </details>
 </main>
 <div id="msg" role="status" hidden></div>
 <script>
 const $ = id => document.getElementById(id);
-let data = null, busy = null, timer;
+let data = null, busy = null, timer, procs = [], lastEvent = 0, events = [];
 
-function say(text, bad) {
-  $('msg').textContent = text; $('msg').className = bad ? 'bad' : ''; $('msg').hidden = false;
+function say(text, level = 'info') {
+  $('msg').textContent = text; $('msg').className = level; $('msg').hidden = false;
   clearTimeout(timer); timer = setTimeout(() => $('msg').hidden = true, 7000);
 }
 function el(tag, cls, text) {
@@ -97,8 +111,41 @@ async function refresh() {
     const j = await r.json();
     if (!r.ok) throw new Error(j.message);
     data = j; draw();
+    await Promise.all([loadEvents(), $('procs').open && loadProcs()]);
   } catch { $('info').textContent = 'Sem conexão com o PS5'; }
 }
+
+async function get(path) {
+  const r = await fetch('/api/' + path, { signal: AbortSignal.timeout(8000) });
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+
+const LEVEL = { info: 'Info', warning: 'Aviso', error: 'Erro' };
+async function loadEvents() {
+  const j = await get('events?after=' + lastEvent);
+  if (j.last < lastEvent) events = [];        // o ps5launcher foi reaberto
+  lastEvent = j.last;
+  if (!j.events.length && events.length) return;
+  events = events.concat(j.events).slice(-200);
+  if (!events.length) return;
+  $('events').replaceChildren(...events.slice().reverse().map(e => {
+    const li = el('li');
+    li.append(el('time', '', new Date(e.time * 1000).toLocaleTimeString('pt-BR')), el('span', 'tag ' + e.level, LEVEL[e.level]), el('span', 'name', e.message));
+    return li;
+  }));
+}
+
+const KIND = { system: 'Sistema', payload: 'Payload', title: 'Título' };
+function drawProcs() {
+  const f = $('procfilter').value.trim().toLowerCase();
+  $('proclist').replaceChildren(...procs.filter(p => `${p.pid} ${p.name} ${p.titleId}`.toLowerCase().includes(f)).map(p => {
+    const tr = el('tr');
+    tr.append(el('td', 'num', String(p.pid)), el('td', 'name', p.name), el('td', '', KIND[p.kind] + (p.titleId ? ' ' + p.titleId : '')), el('td', 'num', String(p.ppid)));
+    return tr;
+  }));
+}
+async function loadProcs() { procs = (await get('processes')).processes; drawProcs(); }
 
 async function post(path, body) {
   for (;;) {
@@ -121,8 +168,8 @@ async function act(key, path, body) {
       if (!confirm(`${other} está aberto. Encerrar e continuar? O progresso não salvo será perdido.`)) return;
       r = await post(path + '&replace=1');
     }
-    say(r.message, !r.ok);
-  } catch { say('Sem resposta do PS5. Confira se o ps5launcher está aberto.', true); }
+    say(r.message, r.level || (r.ok ? 'info' : 'error'));
+  } catch { say('Sem resposta do PS5. Confira se o ps5launcher está aberto.', 'error'); }
   finally { busy = null; draw(); refresh(); }
 }
 
@@ -132,6 +179,8 @@ $('file').onchange = () => {
   if (f) act('upload', 'payloads/upload?name=' + encodeURIComponent(f.name), f);
 };
 $('filter').oninput = draw;
+$('procfilter').oninput = drawProcs;
+$('procs').ontoggle = () => $('procs').open && loadProcs().catch(() => {});
 async function loop() { if (!document.hidden) await refresh(); setTimeout(loop, 3000); }
 loop();
 </script>

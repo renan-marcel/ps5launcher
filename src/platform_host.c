@@ -18,6 +18,8 @@ const char *plat_root(void) { const char *r = getenv("PS5L_ROOT"); return r ? r 
 void plat_firmware(char *out, size_t cap) { snprintf(out, cap, "0.00 (simulado)"); }
 void plat_notify(const char *msg) { printf("%s\n", msg); fflush(stdout); }
 
+void plat_log(const char *msg) { (void)msg; }
+
 int plat_port(enum plat_port w)
 {
     return env_int(w == PORT_HTTP ? "PS5L_PORT" : w == PORT_LOADER ? "PS5L_LOADER" : "PS5L_DEBUG");

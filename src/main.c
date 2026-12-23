@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "api.h"
+#include "events.h"
 #include "http.h"
 #include "payloads.h"
 #include <arpa/inet.h>
@@ -54,6 +55,8 @@ int main(void)
     snprintf(msg, sizeof(msg), "ps5launcher " PS5LAUNCHER_VERSION "\nhttp://%s:%d\nPIN: %s",
              local_ip(ip, sizeof(ip)) ? ip : "IP-DO-PS5", plat_port(PORT_HTTP), api_pin());
     plat_notify(msg);
+    event_add(LEVEL_INFO, false, "ps5launcher " PS5LAUNCHER_VERSION " aberto.");
+    api_start_monitor();
 
     // Depois do modo de repouso o socket pode deixar de funcionar: abre outro.
     for (;;) {

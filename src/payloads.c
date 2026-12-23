@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "payloads.h"
+#include "monitor.h"
 #include <arpa/inet.h>
 #include <dirent.h>
 #include <errno.h>
@@ -130,6 +131,28 @@ static bool is_tracked_proc(const struct proc_info *p)
     return false;
 }
 
+bool payload_is_proc(const struct proc_info *p)
+{
+    size_t len = strlen(p->name);
+    return !p->title_id[0] && len >= 5 && strcmp(p->name + len - 4, ".elf") == 0 && !is_system_elf(p->name);
+}
+
+bool payload_label(const struct proc_info *p, char *out, size_t cap, bool *ours)
+{
+    *ours = false;
+    pthread_mutex_lock(&g_lock);
+    for (int i = 0; i < MAX_TRACKED && !*ours; i++)
+        if (g_tracked[i].name[0] && find_proc(p, 1, &g_tracked[i])) {
+            snprintf(out, cap, "%s", g_tracked[i].name);
+            *ours = true;
+        }
+    pthread_mutex_unlock(&g_lock);
+    if (*ours) return true;
+    if (!payload_is_proc(p) || p->pid == getpid()) return false;
+    snprintf(out, cap, "%s", p->name);
+    return true;
+}
+
 static int by_name(const void *a, const void *b)
 {
     return strcmp(a, b);
@@ -193,9 +216,7 @@ void payloads_json(struct strbuf *sb, const struct proc_info *procs, size_t n)
     }
     // Payloads abertos por fora que não estão na pasta.
     for (size_t i = 0; i < n; i++) {
-        size_t len = strlen(procs[i].name);
-        bool skip = procs[i].title_id[0] || len < 5 || strcmp(procs[i].name + len - 4, ".elf") != 0
-                    || is_system_elf(procs[i].name) || procs[i].pid == getpid() || is_tracked_proc(&procs[i]);
+        bool skip = !payload_is_proc(&procs[i]) || procs[i].pid == getpid() || is_tracked_proc(&procs[i]);
         for (size_t k = 0; k < nf && !skip; k++) skip = is_external(&procs[i], files[k]);
         if (!skip) item_json(sb, &first, procs[i].name, "external", procs[i].pid, false, false);
     }
@@ -310,6 +331,8 @@ void payload_start(const char *name, struct result *r)
         goto out;
     }
 
+    event_add(LEVEL_INFO, false, "%s enviado ao ELF loader; identificando o processo.", name);
+
     struct drain_arg *arg = malloc(sizeof(*arg));
     pthread_t th;
     pthread_mutex_lock(&g_lock);
@@ -353,14 +376,17 @@ void payload_start(const char *name, struct result *r)
                 t->pid = pid;
                 t->start_s = now[i].start_s;
                 t->start_us = now[i].start_us;
+                monitor_expect(&now[i]);
             }
         set_result(r, 200, "%s iniciado (PID %d).", name, pid);
     } else if (conn) {
         set_result(r, 200, "%s iniciado, mas o PID não foi identificado; não dá para encerrá-lo por aqui.", name);
+        r->level = LEVEL_WARNING;
     } else {
         t->name[0] = '\0';
         if (pid < 0) set_result(r, 200, "%s foi enviado, mas o processo dele não foi identificado.", name);
         else         set_result(r, 200, "%s foi executado e já terminou.", name);
+        r->level = LEVEL_WARNING;
     }
     save_state();
     pthread_mutex_unlock(&g_lock);
@@ -392,6 +418,8 @@ void payload_stop(const char *name, struct result *r)
     } else if (plat_kill_proc(t.pid) != 0) {
         set_result(r, 500, "O sistema recusou encerrar %s (PID %d).", name, t.pid);
     } else {
+        struct proc_info gone = { .pid = t.pid, .start_s = t.start_s, .start_us = t.start_us };
+        monitor_expect(&gone);
         bool alive = true;
         for (int i = 0; i < STOP_TRIES && alive; i++) {
             sleep_ms(POLL_MS);

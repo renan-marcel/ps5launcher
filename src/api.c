@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 #include "api.h"
+#include "events.h"
 #include "http.h"
+#include "monitor.h"
 #include "payloads.h"
 #include "titles.h"
 #include <arpa/inet.h>
@@ -32,6 +34,7 @@ static pthread_mutex_t g_pin_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_action_lock = PTHREAD_MUTEX_INITIALIZER;   // uma ação por vez
 
 const char *api_pin(void) { return g_pin; }
+void api_start_monitor(void) { monitor_start(&g_action_lock); }
 
 static bool pin_ok(const char *s)
 {
@@ -68,7 +71,8 @@ bool api_init(void)
 static void reply_result(struct request *rq, const struct result *r)
 {
     struct strbuf sb = {0};
-    sb_printf(&sb, "{\"ok\":%s,\"message\":", r->status == 200 ? "true" : "false");
+    sb_printf(&sb, "{\"ok\":%s,\"level\":\"%s\",\"message\":", r->status == 200 ? "true" : "false",
+              level_name(r->level));
     sb_json(&sb, r->msg);
     if (r->running[0]) {
         sb_printf(&sb, ",\"running\":");
@@ -77,6 +81,14 @@ static void reply_result(struct request *rq, const struct result *r)
     sb_printf(&sb, "}");
     if (!sb.failed) http_reply(rq, r->status, "application/json; charset=utf-8", sb.data, sb.len);
     sb_free(&sb);
+}
+
+static void reply_json(struct request *rq, struct strbuf *sb)
+{
+    struct result r = {0};
+    if (sb->failed) { set_result(&r, 500, "Memória insuficiente."); reply_result(rq, &r); }
+    else http_reply(rq, 200, "application/json; charset=utf-8", sb->data, sb->len);
+    sb_free(sb);
 }
 
 static bool check_pin(const char *pin, struct result *r)
@@ -92,6 +104,7 @@ static bool check_pin(const char *pin, struct result *r)
         if (pin[0] && ++g_bad_pins >= PIN_TRIES) {
             g_bad_pins = 0;
             g_locked_until = mono_ms() + PIN_LOCK_MS;
+            event_add(LEVEL_WARNING, true, "Cinco PINs errados seguidos: ações bloqueadas por 30 segundos.");
         }
         set_result(r, 401, "PIN incorreto. Ele aparece na notificação do PS5 ao abrir o ps5launcher.");
     }
@@ -143,9 +156,39 @@ static void status(struct request *rq)
     titles_json(&sb, procs, n);
     sb_printf(&sb, "}");
     free(procs);
-    if (sb.failed) { set_result(&r, 500, "Memória insuficiente."); reply_result(rq, &r); }
-    else http_reply(rq, 200, "application/json; charset=utf-8", sb.data, sb.len);
-    sb_free(&sb);
+    reply_json(rq, &sb);
+}
+
+static int by_pid(const void *a, const void *b)
+{
+    int x = ((const struct proc_info *)a)->pid, y = ((const struct proc_info *)b)->pid;
+    return (x > y) - (x < y);
+}
+
+static void processes(struct request *rq)
+{
+    struct proc_info *procs = NULL;
+    size_t n = 0;
+    if (plat_list_procs(&procs, &n) != 0) {
+        struct result r = {0};
+        set_result(&r, 500, "Não foi possível listar os processos.");
+        reply_result(rq, &r);
+        return;
+    }
+    qsort(procs, n, sizeof(*procs), by_pid);
+    struct strbuf sb = {0};
+    sb_printf(&sb, "{\"processes\":[");
+    for (size_t i = 0; i < n; i++) {
+        const struct proc_info *p = &procs[i];
+        sb_printf(&sb, "%s{\"pid\":%d,\"ppid\":%d,\"name\":", i ? "," : "", p->pid, p->ppid);
+        sb_json(&sb, p->name);
+        sb_printf(&sb, ",\"kind\":\"%s\",\"titleId\":\"%s\",\"started\":%lld}",
+                  p->title_id[0] ? "title" : payload_is_proc(p) ? "payload" : "system", p->title_id,
+                  (long long)p->start_s);
+    }
+    sb_printf(&sb, "]}");
+    free(procs);
+    reply_json(rq, &sb);
 }
 
 static void upload(struct request *rq, const char *name, struct result *r)
@@ -199,9 +242,13 @@ static void action(struct request *rq, struct result *r)
     bool replace = query_get(rq->query, "replace", flag, sizeof(flag)) && strcmp(flag, "1") == 0;
 
     pthread_mutex_lock(&g_action_lock);
+    event_add(LEVEL_INFO, false, "Pedido: %s %s.", up ? "receber" : start ? (title ? "abrir" : "iniciar") : "encerrar",
+              title ? id : name);
     if (up)           upload(rq, name, r);
     else if (payload) start ? payload_start(name, r) : payload_stop(name, r);
     else              start ? title_start(id, replace, r) : title_stop(id, r);
+    // Na tela do PS5 só o que mudou algo ou falhou; recusas (4xx) ficam na atividade.
+    event_add(r->level, r->status == 200 || r->status >= 500, "%s", r->msg);
     pthread_mutex_unlock(&g_action_lock);
 }
 
@@ -221,8 +268,16 @@ void api_handle(struct request *rq)
     if (get && strcmp(rq->path, "/api/diag") == 0) {
         struct strbuf sb = {0};
         plat_diag(&sb);
-        if (!sb.failed && sb.data) http_reply(rq, 200, "application/json; charset=utf-8", sb.data, sb.len);
-        sb_free(&sb);
+        reply_json(rq, &sb);
+        return;
+    }
+    if (get && strcmp(rq->path, "/api/processes") == 0) { processes(rq); return; }
+    if (get && strcmp(rq->path, "/api/events") == 0) {
+        char after[24] = "0";
+        struct strbuf sb = {0};
+        query_get(rq->query, "after", after, sizeof(after));
+        events_json(&sb, strtoll(after, NULL, 10) > 0 ? strtoll(after, NULL, 10) : 0);
+        reply_json(rq, &sb);
         return;
     }
     if (strcmp(rq->method, "POST") == 0) {
