@@ -1,0 +1,6 @@
+*
+!Makefile
+!src
+!tests
+!.cache/sdk.tar
+**/__pycache__

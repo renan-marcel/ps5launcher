@@ -1,0 +1,4 @@
+.cache/
+build/
+ps5launcher.elf
+__pycache__/

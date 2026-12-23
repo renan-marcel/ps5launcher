@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ps5launcher</title>
+<style>
+:root { color-scheme: dark; --bg:#101419; --card:#1a2028; --line:#2b3440; --text:#e8edf2; --dim:#9aa7b4; --on:#4cc38a; --act:#3b82f6; --stop:#e5605e; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--text); font:16px/1.45 system-ui, sans-serif; }
+main { max-width:760px; margin:0 auto; padding:20px 16px 90px; }
+header, .bar, li { display:flex; align-items:center; gap:12px; }
+header, .bar { justify-content:space-between; }
+h1 { font-size:22px; margin:0; } h2 { font-size:17px; margin:28px 0 10px; }
+#info, .sub { color:var(--dim); font-size:14px; }
+ul { list-style:none; margin:0; padding:0; background:var(--card); border:1px solid var(--line); border-radius:10px; }
+li { padding:11px 14px; min-height:62px; } li + li { border-top:1px solid var(--line); }
+.dot { flex:none; width:10px; height:10px; border-radius:50%; border:2px solid var(--dim); }
+.dot.on { background:var(--on); border-color:var(--on); }
+.who { flex:1; min-width:0; } .name { overflow-wrap:anywhere; }
+button { font:inherit; min-height:40px; padding:6px 14px; border-radius:8px; border:1px solid var(--line); background:transparent; color:var(--text); cursor:pointer; }
+button.start { background:var(--act); border-color:var(--act); color:#fff; } button.stop { border-color:var(--stop); color:var(--stop); }
+button:disabled { opacity:.5; cursor:default; }
+button:focus-visible, input:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+#filter { width:100%; font:inherit; padding:9px 12px; margin-bottom:10px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--text); }
+#msg { position:fixed; left:16px; right:16px; bottom:16px; max-width:728px; margin:0 auto; padding:12px 16px; border-radius:10px; background:#2a333f; border-left:4px solid var(--on); }
+#msg.bad { border-color:var(--stop); } #msg[hidden] { display:none; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>ps5launcher</h1><span id="info">Conectando…</span></header>
+  <div class="bar"><h2>Payloads</h2><button id="send">Enviar .elf</button><input id="file" type="file" accept=".elf" hidden></div>
+  <ul id="payloads"></ul>
+  <h2>Jogos e homebrews</h2>
+  <input id="filter" type="search" placeholder="Buscar por nome ou ID" aria-label="Buscar jogos e homebrews">
+  <ul id="titles"></ul>
+</main>
+<div id="msg" role="status" hidden></div>
+<script>
+const $ = id => document.getElementById(id);
+let data = null, busy = null, timer;
+
+function say(text, bad) {
+  $('msg').textContent = text; $('msg').className = bad ? 'bad' : ''; $('msg').hidden = false;
+  clearTimeout(timer); timer = setTimeout(() => $('msg').hidden = true, 7000);
+}
+function el(tag, cls, text) {
+  const e = document.createElement(tag); if (cls) e.className = cls; if (text) e.textContent = text; return e;
+}
+function row(key, name, sub, on, button) {
+  const li = el('li'), who = el('div', 'who');
+  who.append(el('div', 'name', name), el('div', 'sub', sub));
+  li.append(el('span', on ? 'dot on' : 'dot'), who);
+  if (button) {
+    const b = el('button', button.stop ? 'stop' : 'start', busy === key ? 'Aguarde…' : button.stop ? 'Encerrar' : 'Iniciar');
+    b.disabled = busy !== null; b.onclick = button.run; b.dataset.key = key;
+    b.setAttribute('aria-label', b.textContent + ' ' + name);
+    li.append(b);
+  }
+  return li;
+}
+function fill(ul, rows, empty) { ul.replaceChildren(...(rows.length ? rows : [el('li', 'sub', empty)])); }
+
+function draw() {
+  if (!data) return;
+  const focus = document.activeElement?.dataset?.key;
+  $('info').textContent = `Firmware ${data.firmware} · v${data.version}`;
+  const p = data.payloads.map(x => {
+    const sub = x.state === 'stopped' ? 'Parado'
+      : (x.state === 'external' ? 'Rodando, aberto por fora' : 'Rodando') + (x.pid ? ` · PID ${x.pid}` : ' · PID desconhecido');
+    const q = 'name=' + encodeURIComponent(x.name);
+    return row('p:' + x.name, x.name, sub, x.state !== 'stopped',
+      x.canStart ? { run: () => act('p:' + x.name, 'payloads/start?' + q) }
+      : x.canStop ? { stop: true, run: () => act('p:' + x.name, 'payloads/stop?' + q) } : null);
+  });
+  if (data.ps5debug) p.push(row('dbg', 'ps5debug-NG', 'Injetado no sistema; só sai ao reiniciar o PS5', true, null));
+  fill($('payloads'), p, 'Nenhum payload. Envie um arquivo .elf para começar.');
+
+  const f = $('filter').value.trim().toLowerCase();
+  const list = data.titles.filter(t => (t.name + ' ' + t.id).toLowerCase().includes(f))
+    .sort((a, b) => (b.state === 'running') - (a.state === 'running') || a.name.localeCompare(b.name));
+  fill($('titles'), list.map(t => {
+    const on = t.state === 'running';
+    return row('t:' + t.id, t.name, t.id + (on ? ` · Rodando · PID ${t.pid}` : ' · Parado'), on,
+      on ? { stop: true, run: () => confirm(`Encerrar ${t.name}? O progresso não salvo será perdido.`) && act('t:' + t.id, 'titles/stop?id=' + t.id) }
+         : { run: () => act('t:' + t.id, 'titles/start?id=' + t.id) });
+  }), f ? 'Nada encontrado.' : 'Nenhum título instalado.');
+  if (focus) document.querySelector(`[data-key="${CSS.escape(focus)}"]`)?.focus();
+}
+
+async function refresh() {
+  try {
+    const r = await fetch('/api/status', { signal: AbortSignal.timeout(8000) });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.message);
+    data = j; draw();
+  } catch { $('info').textContent = 'Sem conexão com o PS5'; }
+}
+
+async function post(path, body) {
+  for (;;) {
+    const pin = localStorage.getItem('pin') || '';
+    const r = await fetch('/api/' + path, { method: 'POST', headers: { 'X-PIN': pin }, body });
+    const j = await r.json();
+    if (r.status !== 401) return { status: r.status, ...j };
+    const typed = prompt(pin ? 'PIN incorreto. Digite o PIN mostrado na notificação do PS5:' : 'Digite o PIN mostrado na notificação do PS5:');
+    if (!typed) return { ok: false, message: 'Ação cancelada: o PIN é necessário.' };
+    localStorage.setItem('pin', typed.trim());
+  }
+}
+
+async function act(key, path, body) {
+  busy = key; draw();
+  try {
+    let r = await post(path, body);
+    if (r.status === 409 && r.running) {
+      const other = data.titles.find(t => t.id === r.running)?.name || r.running;
+      if (!confirm(`${other} está aberto. Encerrar e continuar? O progresso não salvo será perdido.`)) return;
+      r = await post(path + '&replace=1');
+    }
+    say(r.message, !r.ok);
+  } catch { say('Sem resposta do PS5. Confira se o ps5launcher está aberto.', true); }
+  finally { busy = null; draw(); refresh(); }
+}
+
+$('send').onclick = () => $('file').click();
+$('file').onchange = () => {
+  const f = $('file').files[0]; $('file').value = '';
+  if (f) act('upload', 'payloads/upload?name=' + encodeURIComponent(f.name), f);
+};
+$('filter').oninput = draw;
+async function loop() { if (!document.hidden) await refresh(); setTimeout(loop, 3000); }
+loop();
+</script>
+</body>
+</html>

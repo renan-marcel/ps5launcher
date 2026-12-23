@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Uso normal: build.ps1 (roda isto no Docker).  Alvos: ps5, test-unit, test-api, clean
+CORE    := src/util.c src/payloads.c src/titles.c src/http.c src/api.c src/main.c
+HEADERS := $(wildcard src/*.h) src/index.html
+WARN    := -std=gnu11 -Wall -Wextra -Werror -O2
+HOSTCC  ?= gcc
+SAN     := -g -fsanitize=address,undefined -fno-omit-frame-pointer
+
+ps5: ps5launcher.elf
+ps5launcher.elf: $(CORE) src/platform_ps5.c $(HEADERS)
+	$(PS5_PAYLOAD_SDK)/bin/prospero-clang $(WARN) -o $@ $(CORE) src/platform_ps5.c \
+	  -lkernel_sys -lSceSystemService -lSceUserService
+
+build/host: $(CORE) src/platform_host.c $(HEADERS)
+	@mkdir -p build
+	$(HOSTCC) $(WARN) $(SAN) -o $@ $(CORE) src/platform_host.c -lpthread
+
+build/unit: tests/test_unit.c src/util.c src/payloads.c src/platform_host.c $(HEADERS)
+	@mkdir -p build
+	$(HOSTCC) $(WARN) $(SAN) -Isrc -o $@ tests/test_unit.c src/util.c src/payloads.c src/platform_host.c -lpthread
+
+test-unit: build/unit
+	./build/unit
+test-api: build/host
+	python3 tests/test_api.py
+clean:
+	rm -rf build ps5launcher.elf
+.PHONY: ps5 test-unit test-api clean
