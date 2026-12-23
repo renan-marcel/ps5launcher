@@ -1,4 +1,4 @@
-﻿# Testa e compila o ps5launcher no Docker. O resultado é o ps5launcher.elf nesta pasta.
+﻿# Testa e compila no Docker. O resultado é o ps5launcher.elf nesta pasta e o servidor MCP em dist\.
 #   .\build.ps1                       compila e roda os testes
 #   .\build.ps1 -Ps5Host 192.168.0.10 também envia para o ELF loader do PS5
 #   .\build.ps1 -AtualizarSdk         gera de novo a cópia do SDK
@@ -20,6 +20,7 @@ docker build --target out --output "type=local,dest=$PSScriptRoot" -f "$PSScript
 if ($LASTEXITCODE -ne 0) { throw 'A compilação ou os testes falharam. Veja o log acima.' }
 $elf = Join-Path $PSScriptRoot 'ps5launcher.elf'
 Write-Host "Pronto: $elf ($((Get-Item $elf).Length) bytes)" -ForegroundColor Green
+Write-Host "MCP:    $((Get-ChildItem (Join-Path $PSScriptRoot 'dist\*.whl')).FullName)" -ForegroundColor Green
 
 if ($Ps5Host) {
     $bytes = [IO.File]::ReadAllBytes($elf)

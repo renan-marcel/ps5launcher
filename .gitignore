@@ -1,4 +1,6 @@
 .cache/
 build/
+dist/
+*.egg-info/
 ps5launcher.elf
 __pycache__/

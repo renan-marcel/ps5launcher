@@ -19,8 +19,14 @@ Precisa do Docker Desktop. `.\build.ps1` roda os testes e gera `ps5launcher.elf`
 `..\ps5debug-NG` (outro caminho: `-SdkRepo`),
 no commit indicado em `docker/sdk.ref`.
 
-No GitHub, a Action **Build** faz o mesmo a cada push na `main` e em pull requests; o ELF fica nos artefatos da
-execução. Para publicar uma release, ajuste a versão em `src/api.h` e envie a tag igual (`v0.1.0`).
+No GitHub, a Action **Build** faz o mesmo a cada push na `main` e em pull requests; o ELF e o pacote MCP ficam nos
+artefatos da execução. Para publicar os dois em uma release, ajuste a versão em `src/api.h` e em
+`mcp/pyproject.toml` e envie a tag igual (`v0.1.0`).
+
+## Servidor MCP
+
+A pasta [`mcp/`](mcp/README.md) tem um servidor MCP em Python, para usar o ps5launcher a partir do Claude e de
+outros assistentes. O `build.ps1` gera o pacote em `dist/`.
 
 ## HTTP
 

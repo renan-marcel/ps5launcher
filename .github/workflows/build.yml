@@ -1,4 +1,4 @@
-# Testa e compila o ps5launcher.elf. Uma tag vX.Y.Z também publica uma release.
+# Testa e gera o ps5launcher.elf e o pacote do servidor MCP. Uma tag vX.Y.Z também publica uma release.
 name: Build
 
 on:
@@ -24,11 +24,15 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Conferir a versão da tag
-        if: github.ref_type == 'tag'
+      - name: Conferir as versões
         run: |
           version="$(sed -n 's/^#define PS5LAUNCHER_VERSION "\(.*\)"$/\1/p' src/api.h)"
-          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+          mcp="$(sed -n 's/^version = "\([^"]*\)".*/\1/p' mcp/pyproject.toml)"
+          if [ -z "$version" ] || [ "$mcp" != "$version" ]; then
+            echo "::error::mcp/pyproject.toml está na versão '$mcp', mas src/api.h está na '$version'."
+            exit 1
+          fi
+          if [ "$GITHUB_REF_TYPE" = tag ] && [ "$GITHUB_REF_NAME" != "v$version" ]; then
             echo "::error::A tag é $GITHUB_REF_NAME, mas src/api.h está na versão $version."
             exit 1
           fi
@@ -46,14 +50,17 @@ jobs:
 
       - name: Gerar SHA-256
         working-directory: out
-        run: sha256sum ps5launcher.elf | tee ps5launcher.elf.sha256
+        run: |
+          mv dist/*.whl .
+          sha256sum ps5launcher.elf ./*.whl | sed 's| \./| |' | tee SHA256SUMS
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ps5launcher
           path: |
             out/ps5launcher.elf
-            out/ps5launcher.elf.sha256
+            out/*.whl
+            out/SHA256SUMS
           if-no-files-found: error
 
   release:
@@ -71,5 +78,5 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           gh run download "$GITHUB_RUN_ID" --name ps5launcher --dir out
-          gh release create "$GITHUB_REF_NAME" out/ps5launcher.elf out/ps5launcher.elf.sha256 \
+          gh release create "$GITHUB_REF_NAME" out/ps5launcher.elf out/*.whl out/SHA256SUMS \
             --verify-tag --title "ps5launcher $GITHUB_REF_NAME" --generate-notes

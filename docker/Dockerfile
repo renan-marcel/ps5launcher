@@ -27,8 +27,21 @@ COPY src ./src
 COPY tests ./tests
 RUN make test-api && touch /api.ok
 
-# O ELF só é entregue se os dois conjuntos de testes passarem.
+# Servidor MCP: gera o wheel, instala e testa o pacote instalado contra o servidor real.
+FROM tools AS mcp
+RUN apt-get update && apt-get install -y --no-install-recommends python3-venv && rm -rf /var/lib/apt/lists/*
+RUN python3 -m venv /venv && /venv/bin/pip install -q --no-cache-dir "mcp>=2.4,<3" "build>=1.2" "setuptools>=77"
+COPY Makefile ./
+COPY src ./src
+RUN make build/host
+COPY mcp ./mcp
+RUN /venv/bin/python -m build --wheel --no-isolation --outdir /dist mcp \
+ && /venv/bin/pip install -q --no-cache-dir /dist/*.whl
+RUN cd /tmp && PS5L_HOST_BINARY=/work/build/host timeout 90 /venv/bin/python /work/mcp/tests/test_mcp.py -v
+
+# Só entrega os arquivos se todos os testes passarem.
 FROM scratch AS out
 COPY --from=unit /unit.ok /build/unit.ok
 COPY --from=api /api.ok /build/api.ok
 COPY --from=ps5 /work/ps5launcher.elf /ps5launcher.elf
+COPY --from=mcp /dist /dist
