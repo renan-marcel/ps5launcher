@@ -251,11 +251,11 @@ class ApiTest(unittest.TestCase):
         for raw in (b"\r\n\r\n", b"GET\r\n\r\n", b"A" * 9000, b"GET / HTTP/1.1\r\nContent-Length: -1\r\n\r\n",
                     b"GET /" + b"a" * 600 + b" HTTP/1.1\r\n\r\n", b"POST /api/ HTTP/1.1\r\n\r\n"):
             with socket.create_connection(("127.0.0.1", self.port)) as s:
-                s.sendall(raw)
-                s.shutdown(socket.SHUT_WR)
                 try:
+                    s.sendall(raw)
+                    s.shutdown(socket.SHUT_WR)
                     s.recv(100)
-                except ConnectionResetError:
+                except OSError:     # o servidor pode recusar e fechar a conexão a qualquer momento
                     pass
         self.status()
 
