@@ -181,7 +181,8 @@ class ApiTest(unittest.TestCase):
     def test_external_and_injected(self):
         self.upload()
         self.procs(BASE + "50 1 3 0 0 - ftp.elf\n51 1 3 0 0 - klogsrv.elf\n"
-                   "5 1 1 0 0 - mini-syscore.elf\n6 1 1 0 0 - qafutkn_util_mk2.elf\n")
+                   "5 1 1 0 0 - mini-syscore.elf\n6 1 1 0 0 - qafutkn_util_mk2.elf\n"
+                   "7 1 1 0 0 - SceSysCore.elf\n")
         self.assertEqual([p["name"] for p in self.status()["payloads"]],    # sem os do sistema
                          ["ftp.elf", "elfldr.elf", "klogsrv.elf"])
         self.assertEqual(self.payload("ftp.elf")["state"], "external")

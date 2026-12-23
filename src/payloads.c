@@ -104,6 +104,7 @@ static bool is_system_elf(const char *name)
 {
     static const char *const names[] = { "mini-syscore.elf", "AgcCompositor.elf", "orbis_audiod.elf",
                                          "fs_cleaner.elf", "qafutkn_util_mk2.elf" };
+    if (strncmp(name, "Sce", 3) == 0) return true;
     for (size_t i = 0; i < sizeof(names) / sizeof(*names); i++)
         if (strncmp(name, names[i], 19) == 0) return true;
     return false;
