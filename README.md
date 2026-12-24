@@ -5,7 +5,7 @@
 Inicia, encerra e mostra o status de payloads (`.elf`), jogos e homebrews em um PS5 desbloqueado. Você pode usar
 pelo navegador do PC ou do celular, ou pedir a um assistente de IA: *"abra o PPSA99034 e feche daqui a 30 segundos"*.
 
-- [Começar](#começar)
+- [Começar](#começar) · [Descobrir o PIN](#descobrir-o-pin)
 - [Usar com assistentes de IA](#usar-com-assistentes-de-ia): [Claude](#claude) · [ChatGPT e Codex](#chatgpt-e-codex) ·
   [Google Antigravity e Gemini CLI](#google-antigravity-e-gemini-cli) · [GitHub Copilot e VS Code](#github-copilot-e-vs-code) ·
   [Cursor e Grok Build](#cursor-e-grok-build) · [Devin (antigo Windsurf)](#devin-antigo-windsurf) · [Outros](#outros-clientes)
@@ -19,28 +19,90 @@ Você precisa de um PS5 desbloqueado com um ELF loader aberto (porta 9021), na m
 1. Baixe `ps5launcher.elf` da [última release](https://github.com/renan-marcel/ps5launcher/releases/latest).
 2. Envie-o ao PS5 pelo seu gerenciador de payloads.
 3. O PS5 mostra uma notificação com o endereço (`http://<ip>:8744`) e o **PIN** de 6 dígitos.
-4. Abra o endereço no navegador. O PIN é pedido na primeira ação.
+4. Abra o endereço no navegador. O PIN é pedido na primeira ação. Perdeu a notificação? Veja
+   [como descobrir o PIN](#descobrir-o-pin).
 
-Os payloads enviados pela página ficam em `/data/ps5launcher/payloads`. Para trocar o PIN, edite ou apague
-`/data/ps5launcher/pin.txt` e abra o ps5launcher de novo.
+Os payloads enviados pela página ficam em `/data/ps5launcher/payloads`.
 
 **Para atualizar**, envie o ELF novo do mesmo jeito: ele fecha a versão anterior e mantém o PIN.
 
+## Descobrir o PIN
+
+O PIN tem 6 números e protege as ações, como abrir, encerrar e enviar. Ele é criado na primeira vez que o ps5launcher
+abre e continua o mesmo depois de reiniciar o PS5 ou atualizar o ps5launcher. Há duas formas de vê-lo.
+
+### Pela notificação na TV
+
+Toda vez que o ps5launcher abre, o PS5 mostra o endereço e o PIN. Se você perdeu a notificação, envie o
+`ps5launcher.elf` de novo: ele substitui o que está aberto e mostra o mesmo PIN.
+
+### Por FTP
+
+O PIN fica no arquivo `/data/ps5launcher/pin.txt` do console. Com um servidor FTP aberto no PS5, como o `ftpsrv.elf`:
+
+| Sistema | Comando |
+|---|---|
+| Windows (PowerShell) | `curl.exe -s ftp://IP_DO_PS5:2121/data/ps5launcher/pin.txt` |
+| macOS e Linux | `curl -s ftp://IP_DO_PS5:2121/data/ps5launcher/pin.txt` |
+
+A porta do `ftpsrv.elf` costuma ser a 2121; outros servidores podem usar outra. Se preferir um programa como o FileZilla,
+conecte no IP do PS5 com essa porta, entre na pasta `/data/ps5launcher` e abra o `pin.txt`.
+
+### Trocar o PIN
+
+1. Por FTP, edite o `pin.txt` e deixe só 6 números, ou apague o arquivo para gerar um PIN novo.
+2. Abra o ps5launcher de novo. A notificação mostra o PIN que está valendo.
+3. Atualize o PIN nos assistentes de IA já configurados.
+
+> [!WARNING]
+> Se o FTP do PS5 não pedir senha, qualquer aparelho da sua rede consegue ler o PIN. Não abra as portas do PS5 para a
+> internet e esconda o PIN antes de publicar prints ou fotos da TV.
+
 ## Usar com assistentes de IA
 
-O assistente conversa com o ps5launcher por um servidor [MCP](https://modelcontextprotocol.io) que roda **no seu PC**:
+### Opção 1 — Direto no PS5 via MCP Streamable HTTP (Recomendado · zero instalação no PC)
+
+A partir da **`v0.3.0`**, o próprio `ps5launcher.elf` embarca um motor **MCP Streamable HTTP (`2025-03-26`) em Rust `#![no_std]`** ([`renan-marcel/ps5-mcp-core`](https://github.com/renan-marcel/ps5-mcp-core)) direto na porta **`8744`** (`/mcp`), aceitando **`Authorization: Bearer SEU_PIN`** ou **`X-PIN: SEU_PIN`** (com contador de lockout separado da página web):
+
+    Assistente de IA  ──HTTP /mcp (Streamable HTTP)──>  ps5launcher.elf (PS5 · Rust ps5-mcp-core)
+
+- **Claude Code:**
+  ```shell
+  claude mcp add --scope user --transport http ps5launcher http://IP_DO_PS5:8744/mcp --header "Authorization: Bearer SEU_PIN"
+  ```
+- **Codex CLI:**
+  ```shell
+  codex mcp add ps5launcher --url http://IP_DO_PS5:8744/mcp --bearer-token-env-var PS5LAUNCHER_PIN
+  ```
+- **Antigravity / Cursor / VS Code (`mcp_config.json`):**
+  ```json
+  {
+    "mcpServers": {
+      "ps5launcher": {
+        "serverUrl": "http://IP_DO_PS5:8744/mcp",
+        "headers": { "Authorization": "Bearer SEU_PIN" }
+      }
+    }
+  }
+  ```
+
+Expõe nativamente no PS5: `ps5_status`, `ps5_list_processes`, `ps5_recent_events`, `ps5_start_payload`, `ps5_stop_payload`, `ps5_start_title` e `ps5_stop_title`. *(Para enviar arquivos `.elf` do PC, use a página web `http://IP_DO_PS5:8744` ou o pacote Python opcional abaixo.)*
+
+### Opção 2 — Servidor MCP Python opcional no PC (`stdio` + `ps5_upload_payload`)
+
+Se preferir um servidor `stdio` local ou quiser a ferramenta `ps5_upload_payload` (que lê arquivos `.elf` direto do disco do PC):
 
     Assistente de IA  ──>  ps5launcher-mcp (PC)  ──rede de casa──>  ps5launcher (PS5)
 
 Por isso, funcionam os aplicativos e CLIs instalados no PC. As versões web (claude.ai, chatgpt.com, gemini.google.com)
 rodam na nuvem e não alcançam o PS5.
 
-### 1. Instalar o servidor MCP (uma vez)
+### 1. Instalar o servidor MCP Python opcional (uma vez)
 
 Instale o [uv](https://docs.astral.sh/uv/getting-started/installation/), que também cuida do Python, e rode:
 
 ```shell
-uv tool install https://github.com/renan-marcel/ps5launcher/releases/download/v0.2.0/ps5launcher_mcp-0.2.0-py3-none-any.whl
+uv tool install https://github.com/renan-marcel/ps5launcher/releases/download/v0.3.0/ps5launcher_mcp-0.3.0-py3-none-any.whl
 uv tool update-shell
 ```
 
@@ -48,7 +110,7 @@ Feche e abra o terminal e o assistente, para que encontrem o comando `ps5launche
 
 ### 2. Conectar o seu assistente
 
-Troque `IP_DO_PS5` e `SEU_PIN` pelos valores da notificação. O PS5 não precisa estar ligado para configurar.
+Troque `IP_DO_PS5` e `SEU_PIN` pelos valores da notificação ([como descobrir o PIN](#descobrir-o-pin)). O PS5 não precisa estar ligado para configurar.
 
 | Cliente | Como configurar | Conferido |
 |---|---|---|
@@ -207,7 +269,7 @@ Encerrar um jogo perde o progresso não salvo. Prefira aprovar cada ação em ve
 |---|---|
 | O assistente não encontra `ps5launcher-mcp` | Rode `uv tool update-shell` e reinicie o assistente. Se continuar, use o caminho completo no campo `command`: ele aparece com `where.exe ps5launcher-mcp` (Windows) ou `which ps5launcher-mcp`. Em JSON, escreva `\\` no lugar de cada `\` |
 | O PS5 não responde | Confira se o ps5launcher está aberto e se `http://<ip>:8744` abre no navegador do PC. O IP pode mudar: reserve-o no roteador |
-| "PIN incorreto" | Use o PIN da última notificação. Cinco erros seguidos bloqueiam as ações por 30 segundos |
+| "PIN incorreto" | Confira [o PIN atual](#descobrir-o-pin). Cinco erros seguidos bloqueiam as ações por 30 segundos |
 | As ferramentas não aparecem | Abra uma conversa nova ou reinicie o assistente e veja o estado com o comando de conferência do cliente |
 
 Para atualizar o servidor MCP, repita o `uv tool install` com o endereço da release nova. Para remover:

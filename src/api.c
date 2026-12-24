@@ -2,10 +2,12 @@
 #include "api.h"
 #include "events.h"
 #include "http.h"
+#include "mcp_rust.h"
 #include "monitor.h"
 #include "payloads.h"
 #include "titles.h"
 #include <arpa/inet.h>
+#include <ctype.h>
 #include <netinet/in.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -31,6 +33,7 @@ static char g_pin[8];
 static int g_bad_pins;
 static int64_t g_locked_until;
 static pthread_mutex_t g_pin_lock = PTHREAD_MUTEX_INITIALIZER;
+static pthread_mutex_t g_mcp_lock = PTHREAD_MUTEX_INITIALIZER;
 static pthread_mutex_t g_action_lock = PTHREAD_MUTEX_INITIALIZER;   // uma ação por vez
 
 const char *api_pin(void) { return g_pin; }
@@ -51,7 +54,7 @@ bool api_init(void)
         saved[strcspn(saved, "\r\n ")] = '\0';
         if (pin_ok(saved)) strcpy(g_pin, saved);
         free(saved);
-        if (g_pin[0]) return true;
+        if (g_pin[0]) { ps5l_mcp_init(g_pin); return true; }
     }
     uint32_t v;
     int r = open("/dev/urandom", O_RDONLY);
@@ -65,6 +68,7 @@ bool api_init(void)
         if (write(fd, g_pin, strlen(g_pin)) != (ssize_t)strlen(g_pin)) unlink(path);
         close(fd);
     }
+    ps5l_mcp_init(g_pin);
     return true;
 }
 
@@ -252,9 +256,165 @@ static void action(struct request *rq, struct result *r)
     pthread_mutex_unlock(&g_action_lock);
 }
 
+static bool ci_contains(const char *hay, const char *needle)
+{
+    if (!needle || !needle[0]) return true;
+    size_t nlen = strlen(needle);
+    for (const char *p = hay; *p; p++) {
+        size_t i = 0;
+        while (i < nlen && p[i] && tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) i++;
+        if (i == nlen) return true;
+    }
+    return false;
+}
+
+int ps5l_cb_status(char **out_json, size_t *out_len)
+{
+    struct proc_info *procs = NULL;
+    size_t n = 0;
+    if (plat_list_procs(&procs, &n) != 0) return -1;
+    char fw[32];
+    plat_firmware(fw, sizeof(fw));
+    struct strbuf sb = {0};
+    sb_printf(&sb, "{\"version\":\"" PS5LAUNCHER_VERSION "\",\"firmware\":");
+    sb_json(&sb, fw);
+    sb_printf(&sb, ",\"ps5debug\":%s,\"mcp_endpoint\":\"/mcp\",\"payloads\":", ps5debug_running() ? "true" : "false");
+    payloads_json(&sb, procs, n);
+    sb_printf(&sb, ",\"titles\":");
+    titles_json(&sb, procs, n);
+    sb_printf(&sb, "}");
+    free(procs);
+    if (sb.failed || !sb.data) { sb_free(&sb); return -1; }
+    *out_json = sb.data;
+    *out_len = sb.len;
+    return 0;
+}
+
+int ps5l_cb_processes(const char *search, const char *kind, char **out_json, size_t *out_len)
+{
+    struct proc_info *procs = NULL;
+    size_t n = 0;
+    if (plat_list_procs(&procs, &n) != 0) return -1;
+    qsort(procs, n, sizeof(*procs), by_pid);
+    struct strbuf sb = {0};
+    sb_printf(&sb, "[");
+    size_t written = 0;
+    for (size_t i = 0; i < n; i++) {
+        const struct proc_info *p = &procs[i];
+        const char *k = p->title_id[0] ? "title" : payload_is_proc(p) ? "payload" : "system";
+        if (kind && kind[0] && strcmp(k, kind) != 0) continue;
+        char hay[96];
+        snprintf(hay, sizeof(hay), "%d %s %s", p->pid, p->name, p->title_id);
+        if (!ci_contains(hay, search)) continue;
+        sb_printf(&sb, "%s{\"pid\":%d,\"ppid\":%d,\"name\":", written ? "," : "", p->pid, p->ppid);
+        sb_json(&sb, p->name);
+        sb_printf(&sb, ",\"kind\":\"%s\",\"titleId\":\"%s\",\"started\":%lld}",
+                  k, p->title_id, (long long)p->start_s);
+        written++;
+    }
+    sb_printf(&sb, "]");
+    free(procs);
+    if (sb.failed || !sb.data) { sb_free(&sb); return -1; }
+    *out_json = sb.data;
+    *out_len = sb.len;
+    return 0;
+}
+
+int ps5l_cb_events(int limit, char **out_json, size_t *out_len)
+{
+    (void)limit;
+    struct strbuf sb = {0};
+    events_json(&sb, 0);
+    if (sb.failed || !sb.data) { sb_free(&sb); return -1; }
+    *out_json = sb.data;
+    *out_len = sb.len;
+    return 0;
+}
+
+int ps5l_cb_payload_action(const char *name, bool start, char *msg_out, size_t msg_cap)
+{
+    struct result r = {0};
+    if (!name || !valid_payload_name(name)) {
+        snprintf(msg_out, msg_cap, "Nome invalido: use letras, numeros, espaco e . _ - + ( ), com final .elf.");
+        return 400;
+    }
+    pthread_mutex_lock(&g_action_lock);
+    event_add(LEVEL_INFO, false, "MCP: %s %s.", start ? "iniciar" : "encerrar", name);
+    if (start) payload_start(name, &r);
+    else       payload_stop(name, &r);
+    event_add(r.level, r.status == 200 || r.status >= 500, "%s", r.msg);
+    pthread_mutex_unlock(&g_action_lock);
+    snprintf(msg_out, msg_cap, "%s", r.msg);
+    return r.status;
+}
+
+int ps5l_cb_title_action(const char *title_id, bool start, bool close_running, char *msg_out, size_t msg_cap)
+{
+    struct result r = {0};
+    if (!title_id || !valid_title_id(title_id)) {
+        snprintf(msg_out, msg_cap, "ID de titulo invalido (exemplo: PPSA01234).");
+        return 400;
+    }
+    pthread_mutex_lock(&g_action_lock);
+    event_add(LEVEL_INFO, false, "MCP: %s %s.", start ? "abrir" : "encerrar", title_id);
+    if (start) title_start(title_id, close_running, &r);
+    else       title_stop(title_id, &r);
+    event_add(r.level, r.status == 200 || r.status >= 500, "%s", r.msg);
+    pthread_mutex_unlock(&g_action_lock);
+    snprintf(msg_out, msg_cap, "%s", r.msg);
+    return r.status;
+}
+
+void ps5l_cb_free(char *ptr) { free(ptr); }
+
+static bool mcp_send_raw(void *ctx, const uint8_t *data, size_t len)
+{
+    int fd = *(int *)ctx;
+    while (len > 0) {
+        ssize_t w = send(fd, data, len, 0);
+        if (w < 0 && errno == EINTR) continue;
+        if (w <= 0) return false;
+        data += (size_t)w;
+        len -= (size_t)w;
+    }
+    return true;
+}
+
+static void handle_mcp_route(struct request *rq)
+{
+    int method_code = -1;
+    if (strcmp(rq->method, "GET") == 0)          method_code = 0;
+    else if (strcmp(rq->method, "POST") == 0)    method_code = 1;
+    else if (strcmp(rq->method, "DELETE") == 0)  method_code = 2;
+    else if (strcmp(rq->method, "OPTIONS") == 0) method_code = 3;
+
+    char body[8193];
+    size_t body_len = 0;
+    if (method_code == 1 && rq->length > 0) {
+        if (rq->length > 8192) {
+            http_reply(rq, 413, "application/json; charset=utf-8", "{\"ok\":false,\"error\":\"payload_too_large\"}", 40);
+            return;
+        }
+        while (body_len < (size_t)rq->length) {
+            int n = http_read_body(rq, body + body_len, sizeof(body) - 1 - body_len);
+            if (n <= 0) break;
+            body_len += (size_t)n;
+        }
+    }
+    body[body_len] = '\0';
+
+    pthread_mutex_lock(&g_mcp_lock);
+    ps5l_mcp_handle(method_code, rq->pin, mono_ms(), body, body_len, &rq->fd, mcp_send_raw);
+    pthread_mutex_unlock(&g_mcp_lock);
+}
+
 void api_handle(struct request *rq)
 {
     struct result r = {0};
+    if (strcmp(rq->path, "/mcp") == 0 || strcmp(rq->path, "/mcp/") == 0) {
+        handle_mcp_route(rq);
+        return;
+    }
     bool get = strcmp(rq->method, "GET") == 0;
     if (get && strcmp(rq->path, "/") == 0) {
         http_reply(rq, 200, "text/html; charset=utf-8", index_html, (size_t)(index_html_end - index_html));

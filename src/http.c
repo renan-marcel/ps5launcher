@@ -108,6 +108,11 @@ static bool read_request(struct request *rq)
             if (stop == v || errno || rq->length < 0) return false;
         } else if (header_is(line, "X-PIN", &v)) {
             snprintf(rq->pin, sizeof(rq->pin), "%s", v);
+        } else if (header_is(line, "Authorization", &v)) {
+            if (strncasecmp(v, "Bearer ", 7) == 0 && !rq->pin[0]) {
+                const char *tok = v + 7 + strspn(v + 7, " \t");
+                snprintf(rq->pin, sizeof(rq->pin), "%s", tok);
+            }
         } else if (header_is(line, "Expect", &v)) {
             rq->expect_continue = strcasecmp(v, "100-continue") == 0;
         } else if (header_is(line, "Transfer-Encoding", &v)) {

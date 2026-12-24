@@ -1,0 +1,21 @@
+[workspace]
+
+[package]
+name = "ps5launcher-mcp-bridge"
+version = "0.3.0"
+edition = "2021"
+license = "GPL-3.0-only"
+publish = false
+
+[lib]
+name = "ps5launcher_mcp_bridge"
+crate-type = ["staticlib"]
+
+[dependencies]
+ps5-mcp-core = { git = "https://github.com/renan-marcel/ps5-mcp-core.git", tag = "v0.1.0", default-features = false }
+
+[profile.release]
+panic = "abort"
+opt-level = "s"
+lto = true
+codegen-units = 1

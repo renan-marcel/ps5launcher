@@ -1,9 +1,11 @@
 *
 !Makefile
 !src
+!rust
 !assets
 !tests
 !mcp
 !.cache/sdk.tar
+rust/**/target
 **/__pycache__
 **/*.egg-info

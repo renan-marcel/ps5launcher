@@ -4,3 +4,5 @@ dist/
 *.egg-info/
 ps5launcher.elf
 __pycache__/
+rust/mcp_bridge/target/
+rust/mcp_bridge/Cargo.lock
