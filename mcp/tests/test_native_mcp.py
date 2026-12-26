@@ -85,7 +85,7 @@ async def test_native_rust_mcp_endpoint_on_ps5launcher() -> None:
                         st = await s.call_tool("ps5_status", {})
                         assert not st.is_error
                         st_json = json.loads(st.content[0].text)
-                        assert st_json["version"] == "0.3.0"
+                        assert st_json["version"] == "0.3.1"
                         assert st_json["mcp_endpoint"] == "/mcp"
 
                         procs = await s.call_tool("ps5_list_processes", {"search": "Shell"})
