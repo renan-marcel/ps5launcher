@@ -67,7 +67,7 @@ async def test_native_rust_mcp_endpoint_on_ps5launcher() -> None:
                     async with ClientSession(r, w) as s:
                         init = await s.initialize()
                         assert init.server_info.name == "ps5launcher"
-                        assert init.server_info.version == "0.3.0"
+                        assert init.server_info.version == "0.3.1"
 
                         tools = await s.list_tools()
                         names = {t.name for t in tools.tools}
